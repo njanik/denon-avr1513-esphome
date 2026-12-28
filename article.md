@@ -2,7 +2,7 @@
 
 A few weeks ago I read about someone who controls his Denon amp by plugging a small board into the "remote" jack on the back. It reminded me of a project I had given up on years ago: doing the same with mine.
 
-There was one problem: mine has no such jack. The AVR-1513 is a 5.1 receiver from 2012 with no network port, no RS-232 and no "remote in" jack. The only official way to control it is infrared, and infrared never answers. You send "volume up" and hope.
+There was one problem: mine has no such jack. The AVR-1513 is a 5.1 receiver from 2012 with no network port and no RS-232 either. The only official way to control it is infrared, and infrared never answers. You send "volume up" and hope.
 
 Mine now runs from Home Assistant with full feedback: power, input, volume, mute, and a dot-accurate copy of the front panel display. It took six wires to unpopulated pads, one 2N2222, a handful of resistors and an ESP32-C3. The amp's own firmware is untouched.
 
@@ -18,7 +18,7 @@ When I reopened the case, I found old solder marks next to the volume encoder an
 
 What changed this time is that I had the service manual, an ESP32, and Claude, Anthropic's AI model, to work through 130 pages of schematics with me. More on that below.
 
-I later found out that I was not the only one. [Steve Cosman and Claude](https://scosman.net/blog/claude_and_i_rewired_a_20_year_old_amp) unlocked the serial port of a 2007 Denon AVR-888 by bridging one resistor. The AVR-1513 has no such port to unlock, so I had to go through the display.
+I later found out that I was not the only one. [Steve Cosman and Claude](https://scosman.net/blog/claude_and_i_rewired_a_20_year_old_amp) unlocked the serial port of a 2007 Denon AVR-888 by bridging one resistor. I found no such port in the AVR-1513 service manual, so I had to go through the display.
 
 ## Finding the tap point
 
