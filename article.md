@@ -6,7 +6,7 @@ Mine now runs from Home Assistant with full feedback: power, input, volume, mute
 
 The trick is that one internal ribbon cable carries both signals I needed: the demodulated output of the IR receiver, and the serial bus of the vacuum fluorescent display. Drive the first, listen to the second, and you have a closed loop.
 
-![ESP32-C3 on perfboard, plugged into the harness from the amp](images/final-board.jpg)
+![The AVR-1513 with its new controller sitting on top](images/receiver.jpg)
 
 ## Previous attempts
 
@@ -46,6 +46,8 @@ Everything on the bus is 3.3 V, so there is no level shifting. The 4.7k series r
 The transmitter is an open collector in parallel with the IR receiver's output. `REMOTE_IN` is already demodulated, so there is no 38 kHz carrier to generate: the transistor just pulls the line low for each mark. The real remote keeps working, and since the ESP32 also listens to the line through 10k, it can log every button.
 
 The 100k pull-down on GPIO7 keeps the transistor off while the ESP32 boots. Mine is actually 82k, which changes nothing.
+
+![ESP32-C3 on perfboard, plugged into the harness from the amp](images/final-board.jpg)
 
 ## The display protocol
 
@@ -188,6 +190,18 @@ The return path is the fun part. Jellyfin already has a "send a message to this 
 There are two limits. It only works while Moonfin is open, since other apps still get the TV's normal volume keys. Holding a key is also slow, about 1.5 units per second, because the app sends single presses to stay clear of the amp's fast ramp. The next version will scroll a target on screen and send it to the volume slider when the key is released.
 
 Home Assistant also turns the amp on with the TV, selects the right input, and puts it in standby 30 seconds after the TV goes off.
+
+## The box
+
+The ESP32 stays outside the amp, on its own USB power. A metal case is a bad place for a Wi-Fi antenna, and this way the amp's standby supply has nothing extra to feed.
+
+The harness leaves through a printed grommet in the ventilation grille and ends in a 6-pin plug. The board sits in a 3D-printed box with openings for that plug and for the USB cable, so both can be disconnected with the lid closed. Claude modelled the box in parametric CAD from my caliper readings and photos.
+
+![The board in its printed box](images/box-open.jpg)
+
+![The closed box, with the opening for the 6-pin plug](images/box-plug.jpg)
+
+![The box in place, on top of the running receiver](images/box-on-receiver.jpg)
 
 ## Things that went wrong
 
