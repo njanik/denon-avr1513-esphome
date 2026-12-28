@@ -2,7 +2,17 @@
 
 A few weeks ago I read about someone who controls his Denon amp by plugging a small board into the "remote" jack on the back. It reminded me of a project I had given up on years ago: doing the same with mine.
 
-There was one problem: mine has no such jack. The AVR-1513 is a 5.1 receiver from 2012 with no network port and no RS-232 either. The only official way to control it is infrared, and infrared never answers. You send "volume up" and hope.
+There was one problem: mine has no such jack. In fact, the AVR-1513, a 5.1 receiver from 2012, has almost nothing to connect to:
+
+- no "remote in" or "remote out" jack
+- no RS-232 port
+- no Ethernet, Wi-Fi or Bluetooth, so no app either
+- no USB port
+- no 12 V trigger output
+
+There is a serial connector inside, but it is only documented for firmware updates.
+
+That leaves the infrared remote. It needs a line of sight, and my amp is not even in the same room as the TV. Worse, infrared never answers. You send "volume up" and hope.
 
 Mine now runs from Home Assistant with full feedback: power, input, volume, mute, and a dot-accurate copy of the front panel display. It took six wires to unpopulated pads, one 2N2222, a handful of resistors and an ESP32-C3. The amp's own firmware is untouched.
 
