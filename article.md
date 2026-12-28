@@ -174,9 +174,9 @@ The slider sits next to a second card, a working copy of the RC-1170 remote. My 
 
 The same loop works for menus. When I added a subwoofer, a short script walked through the amp's setup menu, changed the speaker sizes, distances and crossovers, and read each value back from the display.
 
-These are real states recorded by Home Assistant during that session, drawn by the display card. The digits on the right are the volume in normal use, and the menu number in the setup menus:
+This is part of that session, replayed from the raw display data that Home Assistant recorded. Only the waiting time is shortened. In the menus, the digits on the right show the menu number instead of the volume:
 
-![Six states of the display: Dolby Digital input, volume, and four setup menus](images/display-menus.png)
+![The script walking through the setup menu, turning the subwoofer on, then setting a distance and a crossover](images/setup-menu.gif)
 
 ## Volume keys on the TV remote
 
