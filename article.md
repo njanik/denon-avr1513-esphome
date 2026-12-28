@@ -166,7 +166,15 @@ This is repeatable enough to plan open loop. The ESP32 simulates the ramp, picks
 
 If a new target arrives halfway through, it first pauses for 350 ms so the amp registers a released key. Without that, the ramp keeps going and overshoots.
 
+The slider sits next to a second card, a working copy of the RC-1170 remote. My dashboard is in French, and the amp was in standby ("veille") when I took this:
+
+![The on-screen remote, volume slider and shortcuts in Home Assistant](images/home-assistant-remote.png)
+
 The same loop works for menus. When I added a subwoofer, a short script walked through the amp's setup menu, changed the speaker sizes, distances and crossovers, and read each value back from the display.
+
+These are real states recorded by Home Assistant during that session, drawn by the display card. The digits on the right are the volume in normal use, and the menu number in the setup menus:
+
+![Six states of the display: Dolby Digital input, volume, and four setup menus](images/display-menus.png)
 
 ## Volume keys on the TV remote
 
