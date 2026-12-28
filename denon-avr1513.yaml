@@ -1,0 +1,198 @@
+# Denon AVR-1513 on an ESP32-C3 SuperMini: reads the front display bus, drives the remote control line.
+# Wiring: see schematic.svg.
+substitutions:
+  volume_up: "0x0280E86A"
+  volume_down: "0x0288E862"
+  volume_max: "70" # the amplifier goes up to 98
+
+esphome:
+  name: denon-avr1513
+  friendly_name: Denon AVR-1513
+
+esp32:
+  variant: esp32c3
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [denon_vfd]
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: none
+  output_power: 8.5dB # my board does not associate at full power
+
+ota:
+  - platform: esphome
+
+api:
+  batch_delay: 20ms
+  actions:
+    # Sends any Kaseikyo command, for a full on-screen remote.
+    - action: press_key
+      variables:
+        command: int
+      then:
+        - script.stop: set_volume
+        - lambda: |-
+            if (id(amp_volume).has_state())
+              id(volume_slider).publish_state(id(amp_volume).state);
+            id(last_volume_frame_ms) = millis();
+        - remote_transmitter.transmit_panasonic:
+            address: 0x2A4C
+            command: !lambda return static_cast<uint32_t>(command);
+
+# Demodulated signal, active low.
+remote_receiver:
+  pin:
+    number: GPIO10
+    inverted: true
+    mode:
+      input: true
+  dump: [panasonic]
+
+# GPIO7 -> 10k -> base of a 2N2222 whose collector pulls REMOTE_IN low. No carrier.
+remote_transmitter:
+  pin: GPIO7
+  carrier_duty_percent: 100%
+
+denon_vfd:
+  data_pin: GPIO4
+  clk_pin: GPIO0
+  cs_pin: GPIO1
+  active:
+    id: amp_on
+    name: Power
+  display_text:
+    name: Display
+  display_raw:
+    name: Display raw
+    entity_category: diagnostic
+  indicators:
+    name: Indicators
+  volume:
+    id: amp_volume
+    name: Volume
+    on_value:
+      # The slider follows the real volume, except while set_volume is running.
+      - lambda: |-
+          if (!id(set_volume).is_running())
+            id(volume_slider).publish_state(x);
+  mute:
+    name: Mute
+    filters:
+      - delayed_off: 2s # the MUTE icon blinks
+
+switch:
+  - platform: template
+    name: Power
+    # Without this, every ESP32 boot "restores" the switch to off and puts the amplifier in standby.
+    restore_mode: DISABLED
+    lambda: return id(amp_on).state;
+    turn_on_action:
+      - remote_transmitter.transmit_panasonic: { address: 0x2A4C, command: 0x02840086 }
+    turn_off_action:
+      - remote_transmitter.transmit_panasonic: { address: 0x2A4C, command: 0x028C008E }
+
+button:
+  - platform: template
+    name: Mute toggle
+    on_press:
+      - remote_transmitter.transmit_panasonic: { address: 0x2A4C, command: 0x0284E86E }
+
+number:
+  - platform: template
+    id: volume_slider
+    name: Volume
+    min_value: 0
+    max_value: ${volume_max}
+    step: 0.5
+    mode: slider
+    set_action:
+      - lambda: id(volume_slider).publish_state(x);
+      - script.execute:
+          id: set_volume
+          target: !lambda return x;
+
+globals:
+  - id: hold_frames
+    type: int
+  - id: last_volume_frame_ms
+    type: uint32_t
+  - id: volume_deadline_ms
+    type: uint32_t
+
+# Measured behaviour of the amplifier:
+# - frames 200 ms apart or more: one 0.5 step per frame. At 190 ms or less it sees a held key.
+# - held key, one frame every 100 ms: 0.5 on the first frame, nothing up to the 6th, then one jump per frame from the 7th
+#   (rounded to the next integer, then 4 units below 42 and 2 units from 42 up).
+script:
+  - id: set_volume
+    mode: restart
+    parameters:
+      target: float
+    then:
+      - lambda: id(volume_deadline_ms) = millis() + 20000;
+      # Restarted halfway: let the amplifier see the key released first.
+      - if:
+          condition:
+            lambda: return millis() - id(last_volume_frame_ms) < 350;
+          then:
+            - delay: 350ms
+      # Large distance: work out how many held-key frames land closest to the target.
+      - while:
+          condition:
+            lambda: |-
+              return id(amp_on).state && fabsf(target - id(amp_volume).state) >= 4.0f &&
+                     static_cast<int32_t>(id(volume_deadline_ms) - millis()) > 0;
+          then:
+            - lambda: |-
+                float start = id(amp_volume).state;
+                float direction = target > start ? 1.0f : -1.0f;
+                float volume = start + direction * 0.5f;
+                float best = 1000.0f;
+                for (int frames = 7; frames <= 60; frames++) {
+                  if (volume != floorf(volume))
+                    volume += direction * 0.5f;
+                  volume += direction * (volume >= 42.0f ? 2.0f : 4.0f);
+                  float error = fabsf(target - volume);
+                  if (error >= best)
+                    break;
+                  best = error;
+                  id(hold_frames) = frames;
+                }
+            - while:
+                condition:
+                  lambda: return id(amp_on).state && id(hold_frames) > 0 && fabsf(target - id(amp_volume).state) >= 3.0f;
+                then:
+                  - remote_transmitter.transmit_panasonic:
+                      address: 0x2A4C
+                      command: !lambda "return target > id(amp_volume).state ? ${volume_up} : ${volume_down};"
+                  - lambda: |-
+                      id(last_volume_frame_ms) = millis();
+                      id(hold_frames)--;
+                  - delay: 100ms
+            - delay: 250ms # the last jump shows up about 250 ms after the last frame
+      # Finish with single steps until the display shows the requested value.
+      - while:
+          condition:
+            lambda: |-
+              return id(amp_on).state && fabsf(target - id(amp_volume).state) >= 0.25f &&
+                     static_cast<int32_t>(id(volume_deadline_ms) - millis()) > 0;
+          then:
+            - remote_transmitter.transmit_panasonic:
+                address: 0x2A4C
+                command: !lambda "return target > id(amp_volume).state ? ${volume_up} : ${volume_down};"
+            - lambda: id(last_volume_frame_ms) = millis();
+            - delay: 220ms
+      - lambda: |-
+          if (id(amp_volume).has_state())
+            id(volume_slider).publish_state(id(amp_volume).state);
