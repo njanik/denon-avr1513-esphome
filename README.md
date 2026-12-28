@@ -47,8 +47,6 @@ Power the ESP32 before the receiver. With the ESP32 off and still connected, the
 
 Tested on one AVR-1513, with an ESP32-C3 SuperMini. An earlier version ran on an original ESP32, whose SPI slave loses bits; the decoder corrects for that. Opening the receiver is at your own risk.
 
-Known issue: in the setup menus, the receiver shows the menu number on the volume digits, and the component reports it as the volume. Do not use the volume slider while a menu is open.
-
 Much of the reverse engineering and most of the code were done with Claude, Anthropic's AI model. The article says who did what.
 
 ## License

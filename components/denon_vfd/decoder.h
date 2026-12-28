@@ -61,7 +61,8 @@ class Decoder {
   /// Forget everything (display switched off).
   void reset();
   const DisplayState &state() const { return this->state_; }
-  /// Master volume from the 7-segment digits, or from a "M.VOL." text. False when neither is readable.
+  /// Last known master volume, from a "M.VOL." text or the 7-segment digits. False until one has been read.
+  /// The setup menus show their own number on the same digits (page 1-1, item 4 = "11.4"): it is ignored.
   bool volume(float *value) const;
   /// Whole display content for a remote renderer: 18 character codes, 8 glyphs of 5 bytes, anodes of 17G and 18G.
   static constexpr size_t RAW_BYTES = GRID_COUNT + GLYPH_COUNT * GLYPH_BYTES + 2;
@@ -69,6 +70,7 @@ class Decoder {
 
  protected:
   void rebuild_state_();
+  void update_volume_();
 
   // A value is trusted once it has been received twice in a row with the same content.
   uint8_t codes_[GRID_COUNT]{};
@@ -78,6 +80,9 @@ class Decoder {
   uint8_t anodes_[GRID_COUNT]{};
   uint8_t pending_anodes_[GRID_COUNT]{};
   DisplayState state_{};
+  float volume_{0};
+  bool has_volume_{false};
+  int menu_page_{0};  // tens and units digits of the menu being shown, 0 when none
 };
 
 }  // namespace esphome::denon_vfd

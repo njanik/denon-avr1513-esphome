@@ -10,6 +10,10 @@ static constexpr uint8_t COMMAND_TEXT = 0x20;
 static constexpr uint8_t COMMAND_GLYPHS = 0x40;
 static constexpr uint8_t COMMAND_ANODES = 0x60;
 
+// Character ROM codes the menus put around a value that can be changed.
+static constexpr uint8_t CODE_ARROW_LEFT = 0x0A;
+static constexpr uint8_t CODE_ARROW_RIGHT = 0x0B;
+
 static constexpr uint16_t SHORT_FRAME_BITS = 8 * (1 + GRID_COUNT);
 static constexpr uint16_t LONG_FRAME_BITS = 8 * (1 + GLYPH_COUNT * GLYPH_BYTES);
 static constexpr size_t LONG_FRAME_BYTES = LONG_FRAME_BITS / 8;
@@ -134,6 +138,7 @@ void Decoder::rebuild_state_() {
   this->state_.grid17 = code17 < GLYPH_COUNT ? glyph_anodes(this->glyphs_ + code17 * GLYPH_BYTES) : 0;
   this->state_.grid18 = code18 < GLYPH_COUNT ? glyph_anodes(this->glyphs_ + code18 * GLYPH_BYTES) : 0;
   this->state_.anodes17 = this->anodes_[TEXT_LENGTH];
+  this->update_volume_();
 }
 
 // Anodes of segments a-g for the tens, units and tenths digits of grid 17G.
@@ -204,16 +209,39 @@ static bool parse_volume_text(const char *text, float *value) {
   return true;
 }
 
-bool Decoder::volume(float *value) const {
-  int units = seven_segment_digit(this->state_.grid17, UNITS);
-  int tens = seven_segment_digit(this->state_.grid17, TENS);
-  int tenths = seven_segment_digit(this->state_.grid17, TENTHS);
-  if (units >= 0 && tens != NOT_A_DIGIT && tenths != NOT_A_DIGIT) {
-    float number = (tens == BLANK ? 0 : tens) * 10 + units + (tenths == BLANK ? 0 : tenths) / 10.0f;
-    *value = this->state_.lit17(grid17::MINUS) ? -number : number;
-    return true;
+void Decoder::update_volume_() {
+  float number;
+  if (parse_volume_text(this->state_.text, &number)) {
+    this->volume_ = number;
+    this->has_volume_ = true;
+    return;
   }
-  return parse_volume_text(this->state_.text, value);
+
+  int tens = seven_segment_digit(this->state_.grid17, TENS);
+  int units = seven_segment_digit(this->state_.grid17, UNITS);
+  int tenths = seven_segment_digit(this->state_.grid17, TENTHS);
+  if (tens == NOT_A_DIGIT || units == NOT_A_DIGIT || tenths == NOT_A_DIGIT || (tens == BLANK && units == BLANK))
+    return;  // blank, or a letter: the audio menus are numbered A1, A2...
+
+  // The volume moves in steps of 0.5 and always shows its last digit. In a menu that digit is blank or counts the items,
+  // so only item 5 looks like a volume: the arrows around its value or the page already shown give it away.
+  int page = units == BLANK ? 0 : (tens == BLANK ? 0 : tens) * 10 + units;
+  bool menu = units == BLANK || (tenths != 0 && tenths != 5) || (tenths == 5 && page != 0 && page == this->menu_page_);
+  for (size_t i = 0; i < TEXT_LENGTH; i++)
+    menu |= this->codes_[i] == CODE_ARROW_LEFT || this->codes_[i] == CODE_ARROW_RIGHT;
+  this->menu_page_ = menu ? page : 0;
+  if (menu)
+    return;
+
+  number = page + tenths / 10.0f;
+  this->volume_ = this->state_.lit17(grid17::MINUS) ? -number : number;
+  this->has_volume_ = true;
+}
+
+bool Decoder::volume(float *value) const {
+  if (this->has_volume_)
+    *value = this->volume_;
+  return this->has_volume_;
 }
 
 }  // namespace esphome::denon_vfd

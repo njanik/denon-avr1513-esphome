@@ -1,6 +1,8 @@
 # Sniffing a VFD bus to give a 2012 Denon receiver a real API
 
-The Denon AVR-1513 is a 5.1 receiver from 2012 with no network port, no RS-232 and no "remote in" jack. The only official way to control it is infrared, and infrared never answers. You send "volume up" and hope.
+A few weeks ago I read [Steve Cosman's post about his 20-year-old Denon AVR-888](https://scosman.net/blog/claude_and_i_rewired_a_20_year_old_amp). Working with Claude, he found that the serial port of the more expensive model was still in there, one resistor and three wires away. It reminded me of a project I had given up on years ago: controlling my own Denon properly.
+
+Mine has no hidden serial port to wake up. The AVR-1513 is a 5.1 receiver from 2012 with no network port, no RS-232 and no "remote in" jack. The only official way to control it is infrared, and infrared never answers. You send "volume up" and hope.
 
 Mine now runs from Home Assistant with full feedback: power, input, volume, mute, and a dot-accurate copy of the front panel display. It took six wires to unpopulated pads, one 2N2222, a handful of resistors and an ESP32-C3. The amp's own firmware is untouched.
 
@@ -218,6 +220,8 @@ The harness leaves through a printed grommet in the ventilation grille and ends 
 **The wire that did nothing.** I also tapped `PWR_RLY` to detect standby. It sat at about 3.2 V whether the amp was on or off. The silent display bus does the job better, so I cut it. That is why there were seven wires, and now six.
 
 **Frozen menus.** The display copy got stuck inside setup menus. My sanity check rejected any non-ASCII code as a corrupted frame, but the menus draw arrows around values with character codes `0x0A` and `0x0B`. The check now applies only to the original ESP32, whose captures actually lose bits.
+
+**The phantom volume.** In the setup menus, the amp shows the menu number on the volume digits, so page 1-1, item 4 was read as a volume of 11.4. The slider jumped around on its own, and a closed loop should never start from a wrong value. Luckily the amp ignores its volume keys while a menu is open, so nothing ever got loud. The volume always ends in 0 or 5, which rules out most menu numbers. Item 5 of a page still looks valid, so the decoder also checks for the menu arrows and remembers which page it was on. I found this one while making the screenshots for this article.
 
 ## What the AI did, and didn't
 
