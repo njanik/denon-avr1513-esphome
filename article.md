@@ -193,7 +193,7 @@ Home Assistant also turns the amp on with the TV, selects the right input, and p
 
 ## The box
 
-The ESP32 stays outside the amp, on its own USB power. A metal case is a bad place for a Wi-Fi antenna, and this way the amp's standby supply has nothing extra to feed.
+I chose to keep the ESP32 outside the amp so its Wi-Fi would work well, away from the metal case. It has its own USB power, so the amp's standby supply has nothing extra to feed.
 
 The harness leaves through a printed grommet in the ventilation grille and ends in a 6-pin plug. The board sits in a 3D-printed box with openings for that plug and for the USB cable, so both can be disconnected with the lid closed. Claude modelled the box in parametric CAD from my caliper readings and photos.
 
@@ -205,9 +205,7 @@ The harness leaves through a printed grommet in the ventilation grille and ends 
 
 ## Things that went wrong
 
-**10 Ω is not 10 kΩ.** The resistor on the `REMOTE_IN` sense line was off by a factor of 1,000. Everything worked anyway. I found it with a multimeter when I took the first prototype apart.
-
-**Deaf access point.** The first ESP32 heard the access point at -52 dBm, but the access point heard it at -95 dBm, with 94% of its transmissions failing. I never found out why. The ESP32-C3 that replaced it is received at -54 dBm in its final spot, but it only associates with `output_power` lowered to 8.5 dB.
+**Deaf access point.** The first ESP32 heard the access point at -52 dBm, but the access point heard it at -95 dBm, with 94% of its transmissions failing. I never found out why. My first plan was to hide the ESP32 inside the amp and power it from there. After that, I chose to leave it outside, because I wanted solid Wi-Fi and a metal case would only make things worse. The ESP32-C3 that replaced the first board is received at -54 dBm in its final spot, but it only associates with `output_power` lowered to 8.5 dB.
 
 **The wire that did nothing.** I also tapped `PWR_RLY` to detect standby. It sat at about 3.2 V whether the amp was on or off. The silent display bus does the job better, so I cut it. That is why there were seven wires, and now six.
 
