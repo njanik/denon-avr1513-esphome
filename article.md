@@ -370,18 +370,18 @@ I watch most things in [Moonfin](https://github.com/Moonfin-Client/Smart-TV), an
 
 - **It takes over the volume keys.** Tizen lets an app claim them with `tizen.tvinputdevice.registerKey`. Volume +, Volume − and Mute then arrive as ordinary key events, and the TV leaves its own volume alone.
 - **It forwards each press to Home Assistant** through a local webhook, at most one every 250 ms.
-- **It shows the amp's volume on screen**, in a bar that fades out after two seconds.
+- **It shows the amp's volume on screen, live**, in a bar that follows every step and fades out two seconds after the last one.
 
-What this brings is simple: one remote for the movie and the sound, and the amp's real volume on the TV while the amp itself is out of sight. The full path of a key press looks like this:
+What this brings is one remote for the movie and the sound, and real-time feedback: the amp's actual volume on the TV, step by step, while the amp itself is out of sight. The full path of a key press looks like this:
 
 ```text
 remote -> Moonfin -> HA webhook -> ESP32-C3 -> REMOTE_IN
 screen <- Moonfin <- Jellyfin <- HA <- ESP32-C3 <- VFD bus
 ```
 
-The return path is the fun part. Jellyfin already lets a server send a message to one client, through `POST /Sessions/{id}/Message`. Whenever the volume entity changes, Home Assistant sends the amp's real volume that way, with a special header. The modified app recognizes the header and draws the volume bar instead of the usual notification. The bar shows what the amp's display says, whoever changed the volume.
+The return path is the fun part. Jellyfin already lets a server send a message to one client, through `POST /Sessions/{id}/Message`. Whenever the volume entity changes, Home Assistant sends the amp's real volume that way, with a special header. The modified app recognizes the header and draws the volume bar instead of the usual notification. The bar shows what the amp's display says, as it changes, whoever changed it: the TV remote, Home Assistant or the knob on the amp.
 
-There are two limits. It only works while Moonfin is open, since other apps still get the TV's normal volume keys. Holding a key is also slow, about 1.5 units per second, because the app sends single presses to stay clear of the amp's fast ramp. The next version will scroll a target on screen and send it to the volume slider when the key is released.
+It only works while Moonfin is open, since other apps still get the TV's normal volume keys.
 
 Home Assistant also turns the amp on with the TV, selects the right input, and puts it in standby 30 seconds after the TV goes off.
 
