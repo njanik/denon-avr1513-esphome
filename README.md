@@ -4,7 +4,7 @@ Control a 2012 Denon AVR-1513 receiver, which has no network or serial port, and
 
 ![Final board](images/final-board.jpg)
 
-The full story, with the protocol and the pinout, is in [article.md](article.md).
+The full story, with the protocol and the pinout: [Sniffing a VFD bus to give a 2012 Denon receiver a real API](https://lab.nweb.dev/posts/denon-avr1513-vfd/). The same text is in [article.md](article.md).
 
 ## What you get
 

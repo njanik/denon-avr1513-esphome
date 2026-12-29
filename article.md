@@ -12,7 +12,7 @@ There was one problem: mine has no such jack. In fact, the AVR-1513, a 5.1 recei
 
 That leaves the infrared remote. It needs a line of sight, and my amp is not even in the same room as the TV. Worse, infrared never answers. You send "volume up" and hope.
 
-Mine now runs from Home Assistant with full feedback: power, input, volume, mute, and a dot-accurate copy of the front panel display. It took six wires to unpopulated pads, one 2N2222, seven resistors and an ESP32-C3. The amp's own firmware is untouched.
+My amp now runs from Home Assistant with full feedback: power, input, volume, mute, and a dot-accurate copy of the front panel display. It took six wires to unpopulated pads, one 2N2222, seven resistors and an ESP32-C3. The amp's own firmware is untouched.
 
 The trick is that one internal ribbon cable carries both signals I needed: the demodulated output of the IR receiver, and the serial bus of the vacuum fluorescent display. Drive the first, listen to the second, and you have a closed loop.
 
@@ -24,7 +24,7 @@ More than ten years ago I built an Arduino IR repeater, with a wire running acro
 
 When I reopened the case, I found old solder marks next to the volume encoder and front button lines. The display bus pads were untouched. I can't prove it after all this time, but I was probably probing the wrong signals.
 
-What changed this time is that I had the service manual, an ESP32, and Claude, Anthropic's AI model, to work through 130 pages of schematics with me. More on that below.
+What changed this time is that I had the service manual, an ESP32, and Claude, Anthropic's AI model, to work through its 130 pages with me. More on that below.
 
 I later found out that I was not the only one. [Steve Cosman and Claude](https://scosman.net/blog/claude_and_i_rewired_a_20_year_old_amp) unlocked the serial port of a 2007 Denon AVR-888 by bridging one resistor. I found no such port in the AVR-1513 service manual, so I had to go through the display.
 
@@ -86,7 +86,7 @@ If you do this, unplug the amp and measure the main supply capacitors first. The
 
 ![Schematic](images/schematic.png)
 
-Everything on the bus is 3.3 V, so there is no level shifting. The 4.7 kΩ series resistors limit the current if either side is powered without the other. The front board already has 100 Ω in series on each display line, so the extra load is negligible.
+Everything on the bus is 3.3 V, so there is no level shifting. The 4.7 kΩ series resistors limit the current if either side is powered without the other. The ESP32's inputs are high impedance, so the display does not notice them.
 
 The ESP32 only listens to the display. Its SPI output pin is not even assigned, so nothing can ever drive that bus by accident.
 
@@ -102,7 +102,7 @@ There is one weak point. If the ESP32 is connected but not powered, its input pi
 
 The display is a Futaba 018BT021GINK, a "chip in glass" VFD: the controller sits inside the glass, so there is no driver IC to look up. The closest references I found were an [EEVblog thread](https://www.eevblog.com/forum/beginners/how-to-drive-futaba-18-bt-02gink-vfd) about a similar display, an open source driver for a smaller Futaba module, and an application note for a sibling part.
 
-The glass has 18 grids. Grids 1 to 16 are 5×7 dot characters. Grid 17 holds the volume digits and a few labels, and grid 18 is the row of icons along the top.
+The glass has 18 grids. Grids 1 to 16 are 5×7 dot characters. Grid 17 holds the volume digits and a few labels, and grid 18 is the row of icons along the top. The service manual calls them 17G and 18G.
 
 The bus is write-only SPI: mode 3, least significant bit first, one command per chip select. While the amp is on, it rewrites the entire display every 40 ms, whether or not anything changed. In standby the display's logic supply is switched off and the bus goes silent, which makes a free power sensor.
 
@@ -123,7 +123,7 @@ Here is one complete refresh, with the amp playing Dolby Digital from the `CBL/S
 
 The text is plain ASCII. The amp uses glyph 0, which it leaves blank, as a space in the middle of the line. Glyph 1 is a Roman "II" and glyphs 2 and 3 are the two halves of the Dolby double-D. I have not seen it print those yet.
 
-Plain ASCII sounded too easy, and it was.
+Reading it reliably was another matter.
 
 ### Off by one bit
 
