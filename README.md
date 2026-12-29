@@ -21,6 +21,7 @@ The full story, with the protocol and the pinout, is in [article.md](article.md)
 | `denon-avr1513.yaml` | complete ESPHome configuration for an ESP32-C3 SuperMini |
 | `home-assistant/` | two Lovelace cards: display and remote |
 | `images/schematic.svg` | wiring |
+| `tools/make_figures.py` | draws the protocol figures of the article |
 
 ## Install
 

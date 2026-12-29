@@ -10,11 +10,9 @@ There was one problem: mine has no such jack. In fact, the AVR-1513, a 5.1 recei
 - no USB port
 - no 12 V trigger output
 
-There is a serial connector inside, but it is only documented for firmware updates.
-
 That leaves the infrared remote. It needs a line of sight, and my amp is not even in the same room as the TV. Worse, infrared never answers. You send "volume up" and hope.
 
-Mine now runs from Home Assistant with full feedback: power, input, volume, mute, and a dot-accurate copy of the front panel display. It took six wires to unpopulated pads, one 2N2222, a handful of resistors and an ESP32-C3. The amp's own firmware is untouched.
+Mine now runs from Home Assistant with full feedback: power, input, volume, mute, and a dot-accurate copy of the front panel display. It took six wires to unpopulated pads, one 2N2222, seven resistors and an ESP32-C3. The amp's own firmware is untouched.
 
 The trick is that one internal ribbon cable carries both signals I needed: the demodulated output of the IR receiver, and the serial bus of the vacuum fluorescent display. Drive the first, listen to the second, and you have a closed loop.
 
@@ -32,18 +30,51 @@ I later found out that I was not the only one. [Steve Cosman and Claude](https:/
 
 ## Finding the tap point
 
-Denon's higher-end AVR-3803 has a remote input jack and a serial port, so I first checked whether the 1513 had the same circuitry with the connectors left off. It doesn't. Its STM32F101ZE has a single remote line, `REMOTE_IN` on PD7, and it comes from the IR receiver on the front board.
+![The digital board of the AVR-1513, cover off](images/digital-board.jpg)
 
-That line reaches the main board through CN97, a 23-pin flat cable connector. The interesting part of its pinout:
+Denon's higher-end AVR-3803 has a remote input jack and a serial port, so I first checked whether the 1513 had the same circuitry with the connectors left off. It doesn't. Its STM32F101ZE has a single remote line, `REMOTE_IN` on PD7.
 
-| CN97 pin | Signal | Pad | Notes |
+That line is as simple as it gets. The IR receiver on the front board demodulates the 37.9 kHz carrier itself, and its output goes through a 1 kΩ resistor straight to the STM32. The schematic shows a buffer transistor and a pull-up, both marked as not fitted. The receiver runs from the 3.3 V standby rail, so the line also works while the amp is in standby.
+
+The board has three other connectors that look tempting:
+
+| Connector | Label | Signals |
+|---|---|---|
+| CN91 | "FOR UPDATE" | USART1 TX and RX, `BOOT0`, `RESET`: Denon's firmware flashing jig |
+| CN92 | HDMI debug | another UART |
+| CN93 | | SWD |
+
+I left them alone. Nothing in the manual says the firmware speaks a control protocol on those UARTs, and dumping the flash through SWD is a different project.
+
+I also looked at the on-screen display, since it shows the volume too. The HDMI chip, an ADV7623, draws it from a dedicated flash chip, in a proprietary format. That was a dead end.
+
+The front panel connects to the main board through CN97, a 23-pin flat cable connector. This is its pinout, from the silkscreen and the schematic:
+
+| Pin | Signal | Pad | |
 |---|---|---|---|
-| 14 | `REMOTE_IN` | BD88 | IR receiver output through 1k, demodulated, active low, idles at 3.3 V |
-| 15 | `VFD_RST` | BD95 | display reset |
-| 16 | `VFD_CE` | BD94 | chip select, active low |
-| 17 | `VFD_CLK` | BD93 | clock |
-| 18 | `VFD_DATA` | BD92 | data, one way, from the STM32 to the display |
-| 22, 23 | `MCUGND` | BD85, BD84 | ground |
+| 1 | `+12V` | | |
+| 2 | `-12V` | | |
+| 3 | `MINI_L` | | |
+| 4 | `AGND` | | |
+| 5 | `MINI_R` | | |
+| 6 | `HP_DET` | | |
+| 7 | `VOL+` | BD80 | old solder marks from my first attempt |
+| 8 | `VOL-` | BD99 | old solder marks |
+| 9 | `KEY3` | BD98 | old solder marks |
+| 10 | `KEY2` | | |
+| 11 | `KEY1` | | |
+| 12 | `STBY_LEDR` | | |
+| 13 | `STBY_LEDG` | | |
+| 14 | `REMOTE_IN` | BD88 | **tapped**: IR receiver output, active low, idles at 3.3 V |
+| 15 | `VFD_RST` | BD95 | **tapped**: display reset |
+| 16 | `VFD_CE` | BD94 | **tapped**: chip select, active low |
+| 17 | `VFD_CLK` | BD93 | **tapped**: clock |
+| 18 | `VFD_DATA` | BD92 | **tapped**: data, one way, from the STM32 to the display |
+| 19 | `PWR_RLY` | BD87 | tapped, then abandoned |
+| 20 | `MCU+5V` | BD86 | |
+| 21 | `MCU+3V3` | BD91 | |
+| 22 | `MCUGND` | BD85 | |
+| 23 | `MCUGND` | BD84 | **tapped**: ground |
 
 The BD pads are a gift. They are unpopulated footprints for EMI parts, on a 1.25 mm pitch, right behind the connector. On the board, the two pads of each footprint are joined by a thin copper bridge, so you can solder to either one. No trace cutting, no part removal, no need to pull the board out.
 
@@ -55,11 +86,15 @@ If you do this, unplug the amp and measure the main supply capacitors first. The
 
 ![Schematic](images/schematic.png)
 
-Everything on the bus is 3.3 V, so there is no level shifting. The 4.7k series resistors limit the current if either side is powered without the other.
+Everything on the bus is 3.3 V, so there is no level shifting. The 4.7 kΩ series resistors limit the current if either side is powered without the other. The front board already has 100 Ω in series on each display line, so the extra load is negligible.
 
-The transmitter is an open collector in parallel with the IR receiver's output. `REMOTE_IN` is already demodulated, so there is no 38 kHz carrier to generate: the transistor just pulls the line low for each mark. The real remote keeps working, and since the ESP32 also listens to the line through 10k, it can log every button.
+The ESP32 only listens to the display. Its SPI output pin is not even assigned, so nothing can ever drive that bus by accident.
 
-The 100k pull-down on GPIO7 keeps the transistor off while the ESP32 boots. Mine is actually 82k, which changes nothing.
+The transmitter is an open collector in parallel with the IR receiver's output. `REMOTE_IN` is already demodulated, so there is no carrier to generate: the transistor just pulls the line low for each mark. The real remote keeps working, and since the ESP32 also listens to the line through 10 kΩ, it can log every button.
+
+The 100 kΩ pull-down on GPIO7 keeps the transistor off while the ESP32 boots. Mine is actually 82 kΩ, which changes nothing.
+
+There is one weak point. If the ESP32 is connected but not powered, its input pin can drag `REMOTE_IN` down through the 10 kΩ resistor, and the real remote may stop working. I power the ESP32 first.
 
 ![ESP32-C3 on perfboard, plugged into the harness from the amp](images/final-board.jpg)
 
@@ -67,40 +102,65 @@ The 100k pull-down on GPIO7 keeps the transistor off while the ESP32 boots. Mine
 
 The display is a Futaba 018BT021GINK, a "chip in glass" VFD: the controller sits inside the glass, so there is no driver IC to look up. The closest references I found were an [EEVblog thread](https://www.eevblog.com/forum/beginners/how-to-drive-futaba-18-bt-02gink-vfd) about a similar display, an open source driver for a smaller Futaba module, and an application note for a sibling part.
 
-The bus is write-only SPI: mode 3, least significant bit first, one command per chip select. While the amp is on, it rewrites the entire display every 40 ms, whether or not anything changed. In standby the bus goes silent, which makes a free power sensor.
+The glass has 18 grids. Grids 1 to 16 are 5×7 dot characters. Grid 17 holds the volume digits and a few labels, and grid 18 is the row of icons along the top.
+
+The bus is write-only SPI: mode 3, least significant bit first, one command per chip select. While the amp is on, it rewrites the entire display every 40 ms, whether or not anything changed. In standby the display's logic supply is switched off and the bus goes silent, which makes a free power sensor.
+
+![Timing of one refresh: four commands in 3.6 ms, repeated every 40 ms](images/bus-refresh.png)
+
+Each refresh is the same four commands:
 
 | Command | Payload | Meaning |
 |---|---|---|
-| `0x20` | 18 bytes | character codes: 16 text positions, then two icon grids |
-| `0x40` | 8 × 5 bytes | eight user-defined glyphs, column by column |
+| `0xE4` | 1 byte | brightness, always `FF` in my captures |
+| `0x40` | 8 × 5 bytes | eight user-defined glyphs, one byte per column of dots |
+| `0x20` | 18 bytes | character codes: 16 text positions, then grids 17 and 18 |
 | `0x60` | 18 bytes | extra anodes, one byte per grid |
-| `0xE4` | 1 byte | brightness |
 
-The text is ASCII, which I did not expect to be that easy. It wasn't quite.
+Here is one complete refresh, with the amp playing Dolby Digital from the `CBL/SAT` input at volume 47.5:
+
+![The four commands of one refresh, byte by byte](images/frames.png)
+
+The text is plain ASCII. The amp uses glyph 0, which it leaves blank, as a space in the middle of the line. Glyph 1 is a Roman "II" and glyphs 2 and 3 are the two halves of the Dolby double-D. I have not seen it print those yet.
+
+Plain ASCII sounded too easy, and it was.
 
 ### Off by one bit
 
 My first firmware used the original ESP32's SPI slave peripheral and logged raw frames over Wi-Fi. This is a real one, captured as the amp powered up:
 
-```
-150 bits:
+```text title="Captured: 150 bits"
 10 10 90 20 2B 90 A9 2A 29 A9 A7 2A 27 22 10 10 10 83 83
 ```
 
 A text command should be 19 bytes, or 152 bits. This has 150, and there is no text in sight. But put back one missing bit at the start, and everything slides into place:
 
-```
+```text title="The same frame, one bit later"
 20 | 20 20 41 56 20 53 55 52 52 4F 55 4E 44 20 20 20 | 06 ..
 cmd        A  V     S  U  R  R  O  U  N  D             icons
 ```
 
+Since the bus is LSB first, losing the first bit shifts every byte right by one, and the low bit of the next byte lands on top:
+
+```c
+captured[n] = (real[n] >> 1) | ((real[n + 1] & 1) << 7);
+```
+
+```text title="The start of that frame"
+on the wire   20   20   20   41 "A"   56 "V"
+captured      10   10   90   20       2B
+```
+
+So an "A" arrives as a space, and a space as `0x10` or `0x90`. That is why the dump looks like noise with a pattern.
+
 Of the 615 text frames I could decode in that first capture, 554 had lost exactly one leading bit. A few had lost two or more, and 15 had gained one. On top of that, the peripheral never counted the last bit of a frame, and its final partial byte was garbage.
 
-The leading bits go missing when a frame closely follows the previous one. I have no oscilloscope, so I never found the electrical or driver-level cause. Instead, the decoder works out the shift from the frame length:
+The leading bits go missing when a frame closely follows the previous one, and the gap between two commands here is well under a millisecond. I have no oscilloscope, so I never found the electrical or driver-level cause. Instead, the decoder works out the shift from the frame length:
 
 ```cpp
 int lost = nominal_bits - UNCOUNTED_BITS - bits;
-if (lost < EXTRA_LEADING_BIT || lost > MAX_LOST_LEADING_BITS)
+if (lost < EXTRA_LEADING_BIT ||
+    lost > MAX_LOST_LEADING_BITS)
   return false;
 for (int in = lost < 0 ? -lost : 0; in < whole_bits; in++) {
   int at = in + lost;
@@ -115,37 +175,119 @@ When I moved to an ESP32-C3, the text vanished. The C3's peripheral counts every
 
 ### Volume digits are glyphs
 
-The volume readout and the icons (HDMI, Dolby, MUTE and so on) are not text. They live on two extra grids, 17G and 18G. The amp drives them with a neat trick: it redefines user glyphs 6 and 7, then "prints" characters `06` and `07` on those grids.
+The volume readout and the icons are not text. The amp drives grids 17 and 18 with a neat trick: it redefines user glyphs 6 and 7 on every refresh, then "prints" characters `06` and `07` on those two grids.
 
-So each segment is one bit of a 5×7 glyph. Byte *k*, bit *j* of the glyph drives anode D(5*j* + *k*), and the service manual lists what each anode lights up. The tens digit of the volume, for example, uses these anodes:
+So each segment is one bit of a 5×7 glyph, and the service manual lists what each of the 35 anodes lights up:
+
+![Glyphs 6 and 7 as bit matrices, and what they light up on the glass](images/glyphs.png)
+
+The glass is shared with bigger models. `S.BACK`, `AUDYSSEY`, `RDS`, `Z2` and the ring `S1` to `S8` are on it, but this amp never lights them.
+
+Reading the volume means collecting the seven segments of each digit and matching the pattern:
 
 ```cpp
-//                                 a   b   c  d  e  f  g
-static constexpr uint8_t TENS[7] = {13, 11, 5, 1, 3, 9, 7};
+// Anodes of segments a to g, on grid 17.
+const uint8_t TENS[7]   = {13, 11,  5,  1,  3,  9,  7};
+const uint8_t UNITS[7]  = {14, 12,  6,  2,  4, 10,  8};
+const uint8_t TENTHS[7] = {23, 22, 19, 17, 18, 21, 20};
 ```
 
-Read three digits that way and you have the volume in 0.5 steps. The scale runs from 0 to 98.
+The scale runs from 0 to 98 in steps of 0.5. While the volume is changing, the digits go dark and the text line shows `M.VOL.` and the value instead, so the decoder reads that too.
+
+Two indicators hide in the last command. In the `0x60` payload, bit 0 of grid 17's byte is `DIG.` and bit 1 is `ANA.`.
 
 ### In ESPHome
 
-All of this is an ESPHome external component, about 640 lines including headers. The SPI slave runs without DMA, because frames are at most 41 bytes and the driver then reports exact bit counts. Sixteen transactions stay queued, a pinned FreeRTOS task collects them, and the main loop decodes. Home Assistant only hears about changes.
+All of this is an ESPHome external component, under 700 lines including headers. The SPI slave runs without DMA, because frames are at most 41 bytes and the driver then reports exact bit counts:
+
+```cpp
+spi_bus_config_t bus{};
+bus.mosi_io_num = this->data_pin_;
+// Receive only: nothing is ever driven on the bus.
+bus.miso_io_num = -1;
+bus.sclk_io_num = this->clk_pin_;
+bus.max_transfer_sz = MAX_FRAME_BYTES;
+
+spi_slave_interface_config_t slave{};
+// Clock idles high, data sampled on the rising edge.
+slave.mode = 3;
+slave.spics_io_num = this->cs_pin_;
+slave.queue_size = PENDING_TRANSACTIONS;
+slave.flags = SPI_SLAVE_BIT_LSBFIRST;
+
+spi_slave_initialize(SPI2_HOST, &bus, &slave,
+    SPI_DMA_DISABLED);
+```
+
+Sixteen transactions stay queued, a FreeRTOS task collects them, and the main loop decodes. Home Assistant only hears about changes, not about 25 refreshes per second.
 
 The decoder itself is plain C++ with a single ESPHome header, so it also builds on a PC. It was tested by replaying the captured log before it ever ran on the ESP32.
 
-One entity exposes the whole display as 120 hex characters: codes, glyphs and anodes. A custom Lovelace card redraws it dot by dot, user glyphs included.
+In the YAML, the component looks like any other:
+
+```yaml
+denon_vfd:
+  data_pin: GPIO4
+  clk_pin: GPIO0
+  cs_pin: GPIO1
+  active: { name: Power }      # true while the bus is alive
+  display_text: { name: Display }
+  display_raw: { name: Display raw }
+  indicators: { name: Indicators }
+  volume: { name: Volume }
+  mute:
+    name: Mute
+    filters:
+      - delayed_off: 2s        # the MUTE label blinks
+```
+
+`display_raw` exposes the whole display as 120 hex characters: the 18 codes, the 40 glyph bytes, then the anode bytes of grids 17 and 18. Split up for reading, the state from the figure above is:
+
+```text title="sensor.denon_avr_1513_display_raw"
+444f4c425920442020200043424c2020 0607          18 codes
+0000000000 41ff41ff41 ffe3c1c1ff ffc1c1e3ff    glyphs 0 to 3
+00081c0800 08040c0804 12160e100e 2000002000    glyphs 4 to 7
+05 08                                          anodes
+```
+
+A custom Lovelace card redraws it dot by dot, user glyphs included.
 
 ![The display, redrawn in Home Assistant from the captured bus data](images/display-card.png)
 
 ## Talking back
 
-The RC-1170 remote sends Kaseikyo, a 48-bit format: a 16-bit manufacturer code, `0x2A4C` for Denon, then 32 bits of genre, data and parity. ESPHome speaks it under the name `panasonic`. The last byte is the XOR of the three before it, which is a handy check:
+The RC-1170 remote sends Kaseikyo, a 48-bit format. ESPHome speaks it under the name `panasonic`. This is "volume up":
 
-```
-Volume up    02 80 E8 6A     02 ^ 80 ^ E8 = 6A
-Volume down  02 88 E8 62     02 ^ 88 ^ E8 = 62
+![The 48 bits of a Kaseikyo frame and the start of its waveform on REMOTE_IN](images/kaseikyo.png)
+
+I had actually logged "volume down" in a 2019 Arduino sketch, and that one line identified the protocol. Denon publishes a code list for this model, in which every key has a number. The frame carries that number, least significant bit first, and the last byte is the XOR of the three before it. So most commands were computed rather than captured:
+
+```js
+// Bytes 3 to 6 of the frame, from the key number.
+// reverse(value, bits) flips the bit order.
+const command = (key) => {
+  // genre 2 "main zone", then the low 4 bits
+  const low = 0x80 | reverse(key & 15, 4);
+  // the high 6 bits, then remote ID 0
+  const high = reverse(key >> 4, 6) << 2;
+  const parity = 0x02 ^ low ^ high;
+  return (0x02 << 24) | (low << 16) | (high << 8) | parity;
+};
 ```
 
-I had actually logged "volume down" in a 2019 Arduino sketch, and that one line identified the protocol. Denon publishes the full code list, so most other commands were computed rather than captured. That includes separate codes for power on and power off, which the remote does not have as separate buttons, and which are far better than a toggle for automation.
+| Key | Number | Command | |
+|---|---|---|---|
+| Power on | 2 | `0x02840086` | computed |
+| Power off | 3 | `0x028C008E` | computed |
+| Setup | 35 | `0x028C40CE` | captured |
+| Volume up | 368 | `0x0280E86A` | captured |
+| Volume down | 369 | `0x0288E862` | captured |
+| Mute | 370 | `0x0284E86E` | computed |
+| Blu-ray | 721 | `0x0288B43E` | captured |
+| CBL/SAT | 723 | `0x028CB43A` | captured |
+| AUX | 729 | `0x0289B43F` | captured |
+
+Every captured code matches the formula. The real remote has a single power button, but the list has separate codes for on and off, which are far better than a toggle for automation.
 
 Sending them needs no carrier:
 
@@ -158,25 +300,55 @@ switch:
   - platform: template
     name: Power
     restore_mode: DISABLED
-    lambda: return id(amp_on).state;   # true while the VFD bus is active
+    # The state is real: true while the VFD bus is active.
+    lambda: return id(amp_on).state;
     turn_on_action:
-      - remote_transmitter.transmit_panasonic: { address: 0x2A4C, command: 0x02840086 }
+      - remote_transmitter.transmit_panasonic:
+          address: 0x2A4C
+          command: 0x02840086
     turn_off_action:
-      - remote_transmitter.transmit_panasonic: { address: 0x2A4C, command: 0x028C008E }
+      - remote_transmitter.transmit_panasonic:
+          address: 0x2A4C
+          command: 0x028C008E
 ```
 
 `restore_mode: DISABLED` matters. By default, ESPHome restores the switch to "off" at boot, so every firmware update put the amp in standby.
 
+ESPHome's timings are slightly off the Kaseikyo standard, with marks of 502 µs instead of 432 µs. The amp accepts them. The receiver on GPIO10 reads back each frame the ESP32 sends, since it is the same wire, which makes a free self-test.
+
 ## Closing the loop on volume
 
-I wanted a slider: ask for 35, get 35. The amp offers nothing like that, only up and down, so I characterized how it responds to timing:
+I wanted a slider: ask for 35, get 35. The amp offers nothing like that, only up and down, so I measured how it responds to timing. The real remote repeats a held key every 133 ms. My ESP32 can pick any spacing:
 
-- Frames 200 ms apart or more: one 0.5 step each, every time.
-- Frames 190 ms apart or less: the amp sees a held button.
+![Volume over time for two bursts of "volume up": 200 ms apart gives single steps, 110 ms apart triggers the fast ramp](images/volume-ramp.png)
+
+Those two traces are from the test log, with timestamps as they arrived over Wi-Fi. The rules behind them:
+
+- Frames 200 ms apart or more: one step of 0.5 each, every time.
+- Frames 190 ms apart or less: the amp sees a held key.
 - Held at one frame per 100 ms: 0.5 on the first frame, nothing until the sixth, then one jump per frame from the seventh.
-- Each jump is 4 units below 42, and 2 units from 42 up, after rounding to a whole number.
+- The first jump lands on a whole number. Each jump is 4 units below 42, and 2 units from 42 up.
 
-This is repeatable enough to plan open loop. The ESP32 simulates the ramp, picks the number of frames that lands closest to the target, sends them, waits 250 ms for the last jump to appear, and then finishes with single steps while reading the display. In 19 test moves out of 19 it reached the exact value, in 0.9 to 3.5 seconds.
+This is repeatable enough to plan ahead. The ESP32 simulates the ramp and picks the number of frames that lands closest to the target:
+
+```cpp
+// What the first six frames do.
+float volume = start + direction * 0.5f;
+float best = 1000.0f;
+for (int frames = 7; frames <= 60; frames++) {
+  // The first jump lands on a whole number.
+  if (volume != floorf(volume))
+    volume += direction * 0.5f;
+  volume += direction * (volume >= 42.0f ? 2.0f : 4.0f);
+  float error = fabsf(target - volume);
+  if (error >= best)
+    break;
+  best = error;
+  id(hold_frames) = frames;
+}
+```
+
+It sends that many frames, waits 250 ms for the last jump to show up on the display, and finishes with single steps 220 ms apart until the display reads the target. In 19 test moves out of 19 it reached the exact value, in 0.9 to 3.5 seconds. Going from 18 to 60 takes 2.7 seconds.
 
 If a new target arrives halfway through, it first pauses for 350 ms so the amp registers a released key. Without that, the ramp keeps going and overshoots.
 
@@ -184,7 +356,7 @@ The slider sits next to a second card, a working copy of the RC-1170 remote. My 
 
 ![The on-screen remote, volume slider and shortcuts in Home Assistant](images/home-assistant-remote.png)
 
-The same loop works for menus. When I added a subwoofer, a short script walked through the amp's setup menu, changed the speaker sizes, distances and crossovers, and read each value back from the display.
+The same loop works for menus. When I added a subwoofer, a short script walked through the amp's setup menu, changed the speaker sizes, distances and crossovers, and read each value back from the display before moving on.
 
 This is part of that session, replayed from the raw display data that Home Assistant recorded. Only the waiting time is shortened. In the menus, the digits on the right show the menu number instead of the volume:
 
@@ -196,18 +368,18 @@ The amp sits in a different room from the TV, so the TV's own remote is the one 
 
 I watch most things in [Moonfin](https://github.com/Moonfin-Client/Smart-TV), an open source Jellyfin client that runs on Samsung's Tizen. We built a modified version of it for this TV, installed next to the original. It changes three things:
 
-- **It takes over the volume keys.** Tizen lets an app claim them, so Volume +, Volume − and Mute go to the app and the TV leaves its own volume alone.
+- **It takes over the volume keys.** Tizen lets an app claim them with `tizen.tvinputdevice.registerKey`. Volume +, Volume − and Mute then arrive as ordinary key events, and the TV leaves its own volume alone.
 - **It forwards each press to Home Assistant** through a local webhook, at most one every 250 ms.
 - **It shows the amp's volume on screen**, in a bar that fades out after two seconds.
 
 What this brings is simple: one remote for the movie and the sound, and the amp's real volume on the TV while the amp itself is out of sight. The full path of a key press looks like this:
 
-```
-Samsung remote -> Moonfin -> Home Assistant webhook -> ESP32-C3 -> REMOTE_IN
-TV screen <- Moonfin <- Jellyfin message <- Home Assistant <- ESP32-C3 <- VFD bus
+```text
+remote -> Moonfin -> HA webhook -> ESP32-C3 -> REMOTE_IN
+screen <- Moonfin <- Jellyfin <- HA <- ESP32-C3 <- VFD bus
 ```
 
-The return path is the fun part. Jellyfin already has a "send a message to this client" feature. Home Assistant uses it to send the amp's real volume with a special header, and the modified app draws the volume bar instead of the usual notification. The bar shows what the amp's display says, whoever changed the volume.
+The return path is the fun part. Jellyfin already lets a server send a message to one client, through `POST /Sessions/{id}/Message`. Whenever the volume entity changes, Home Assistant sends the amp's real volume that way, with a special header. The modified app recognizes the header and draws the volume bar instead of the usual notification. The bar shows what the amp's display says, whoever changed the volume.
 
 There are two limits. It only works while Moonfin is open, since other apps still get the TV's normal volume keys. Holding a key is also slow, about 1.5 units per second, because the app sends single presses to stay clear of the amp's fast ramp. The next version will scroll a target on screen and send it to the volume slider when the key is released.
 
@@ -225,6 +397,8 @@ The harness leaves through a printed grommet in the ventilation grille and ends 
 
 ![The box in place, on top of the running receiver](images/box-on-receiver.jpg)
 
+The ESP32-C3 runs warm in there. Its internal sensor reads a little over 60 °C.
+
 ## Things that went wrong
 
 **Deaf access point.** The first ESP32 heard the access point at -52 dBm, but the access point heard it at -95 dBm, with 94% of its transmissions failing. I never found out why. My first plan was to hide the ESP32 inside the amp and power it from there. After that, I chose to leave it outside, because I wanted solid Wi-Fi and a metal case would only make things worse. The ESP32-C3 that replaced the first board is received at -54 dBm in its final spot, but it only associates with `output_power` lowered to 8.5 dB.
@@ -233,7 +407,7 @@ The harness leaves through a printed grommet in the ventilation grille and ends 
 
 **Frozen menus.** The display copy got stuck inside setup menus. My sanity check rejected any non-ASCII code as a corrupted frame, but the menus draw arrows around values with character codes `0x0A` and `0x0B`. The check now applies only to the original ESP32, whose captures actually lose bits.
 
-**The phantom volume.** In the setup menus, the amp shows the menu number on the volume digits, so page 1-1, item 4 was read as a volume of 11.4. The slider jumped around on its own, and a closed loop should never start from a wrong value. Luckily the amp ignores its volume keys while a menu is open, so nothing ever got loud. The volume always ends in 0 or 5, which rules out most menu numbers. Item 5 of a page still looks valid, so the decoder also checks for the menu arrows and remembers which page it was on. I found this one while making the screenshots for this article.
+**The phantom volume.** In the setup menus, the amp shows the menu number on the volume digits, so page 1-1, item 4 was read as a volume of 11.4. The slider jumped around on its own, and a closed loop should never start from a wrong value. Luckily the amp ignores its volume keys while a menu is open, so nothing ever got loud. The volume always ends in 0 or 5, which rules out most menu numbers. Item 5 of a page still looks valid, so the decoder also checks for the menu arrows and remembers which page it was on. Replayed over five days of recorded display states, the old decoder reported 216 false volumes and the new one none. I found this bug while making the screenshots for this article.
 
 ## What the AI did, and didn't
 
@@ -249,7 +423,15 @@ I did the soldering, the measurements and the photos, and decided what to build.
 
 ## Build it yourself
 
-You need an AVR-1513, an ESP32-C3 SuperMini, a 2N2222, four 4.7k resistors, two 10k, one 100k, and a steady hand for a 1.25 mm pitch. The [repository](https://github.com/njanik/denon-avr1513-esphome) contains the ESPHome component, a complete configuration and both Home Assistant cards.
+You need:
+
+- a Denon AVR-1513
+- an ESP32-C3 SuperMini
+- a 2N2222, or any small NPN transistor
+- four 4.7 kΩ resistors, two 10 kΩ and one 100 kΩ
+- thin wire, and a steady hand for a 1.25 mm pitch
+
+The [repository](https://github.com/njanik/denon-avr1513-esphome) contains the ESPHome component, a complete configuration, both Home Assistant cards and the script that draws the figures of this article.
 
 Other Denon receivers of the same era may use a similar display, but I have only tested this one. If you want to try, get the service manual, look for the display connector, and log the bus before connecting anything that can drive a line.
 
