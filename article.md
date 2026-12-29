@@ -1,8 +1,12 @@
 # Sniffing a VFD bus to give a 2012 Denon receiver a real API
 
-A few weeks ago I read about someone who controls his Denon amp by plugging a small board into the "remote" jack on the back. It reminded me of a project I had given up on years ago: doing the same with mine.
+For more than ten years, my Denon AVR-1513 has sat in a different room from the TV. A homemade Arduino repeated the remote's infrared codes at the other end of a wire, and the amp's on-screen display on the TV showed me what each command had done.
 
-There was one problem: mine has no such jack. In fact, the AVR-1513, a 5.1 receiver from 2012, has almost nothing to connect to:
+A few months ago, old age caught up with the amp's HDMI output: it now drops the signal every 30 seconds. Rather than buy a new receiver, I moved the sound to the optical input. That works, but the on-screen display went away with the HDMI link. I was sending commands blind to an amp I could not see, and that gets old very fast.
+
+So I looked at what other people had done with their Denon. Every project I found leans on something a better-equipped model has: [a "remote" jack on the back](https://kfigiela.github.io/2014/06/15/denon-remote-connector), [an RS-232 port](https://github.com/Ausmith27/denon-rs232-ir-esphome), or [a network port](https://www.home-assistant.io/integrations/denonavr). The most inventive one is [Steve Cosman's AVR-888](https://scosman.net/blog/claude_and_i_rewired_a_20_year_old_amp): he and Claude found that a single resistor was all that kept his amp from having the serial port of the more expensive model.
+
+Mine has nothing of the kind to find. The AVR-1513, a 5.1 receiver from 2012, has almost nothing to connect to:
 
 - no "remote in" or "remote out" jack
 - no RS-232 port
@@ -10,9 +14,9 @@ There was one problem: mine has no such jack. In fact, the AVR-1513, a 5.1 recei
 - no USB port
 - no 12 V trigger output
 
-That leaves the infrared remote. It needs a line of sight, and my amp is not even in the same room as the TV. Worse, infrared never answers. You send "volume up" and hope.
+That leaves infrared, and infrared never answers. You send "volume up" and hope.
 
-My amp now runs from Home Assistant with full feedback: power, input, volume, mute, and a dot-accurate copy of the front panel display. It took six wires to unpopulated pads, one 2N2222, seven resistors and an ESP32-C3. The amp's own firmware is untouched.
+My amp now runs from Home Assistant with full feedback: power, input, volume, mute, and a dot-accurate copy of the front panel display on my phone. It turns on and off with the TV and picks its input by itself. That solves my problem, and then some. It took six wires to unpopulated pads, one 2N2222, seven resistors and an ESP32-C3. The amp's own firmware is untouched.
 
 The trick is that one internal ribbon cable carries both signals I needed: the demodulated output of the IR receiver, and the serial bus of the vacuum fluorescent display. Drive the first, listen to the second, and you have a closed loop.
 
@@ -20,13 +24,11 @@ The trick is that one internal ribbon cable carries both signals I needed: the d
 
 ## Previous attempts
 
-More than ten years ago I built an Arduino IR repeater, with a wire running across the room. It worked, but it was open loop and slow. I also put a logic analyzer inside the amp and gave up, because I couldn't make sense of what I saw.
+The Arduino repeater was open loop and slow, but with the on-screen display that was good enough.
 
-When I reopened the case, I found old solder marks next to the volume encoder and front button lines. The display bus pads were untouched. I can't prove it after all this time, but I was probably probing the wrong signals.
+Back then I also tried to go further. I put a logic analyzer inside the amp and gave up, because I couldn't make sense of what I saw. When I reopened the case this time, I found my old solder marks next to the volume encoder and front button lines. The display bus pads were untouched. I can't prove it after all this time, but I was probably probing the wrong signals.
 
 What changed this time is that I had the service manual, an ESP32, and Claude, Anthropic's AI model, to work through its 130 pages with me. More on that below.
-
-I later found out that I was not the only one. [Steve Cosman and Claude](https://scosman.net/blog/claude_and_i_rewired_a_20_year_old_amp) unlocked the serial port of a 2007 Denon AVR-888 by bridging one resistor. I found no such port in the AVR-1513 service manual, so I had to go through the display.
 
 ## Finding the tap point
 
@@ -46,7 +48,7 @@ The board has three other connectors that look tempting:
 
 I left them alone. Nothing in the manual says the firmware speaks a control protocol on those UARTs, and dumping the flash through SWD is a different project.
 
-I also looked at the on-screen display, since it shows the volume too. The HDMI chip, an ADV7623, draws it from a dedicated flash chip, in a proprietary format. That was a dead end.
+I also looked at where the on-screen display I had lost comes from. The HDMI chip, an ADV7623, draws it itself from a dedicated flash chip, in a proprietary format. There was nothing simple to tap, so that was a dead end.
 
 The front panel connects to the main board through CN97, a 23-pin flat cable connector. This is its pinout, from the silkscreen and the schematic:
 
@@ -364,7 +366,7 @@ This is part of that session, replayed from the raw display data that Home Assis
 
 ## Volume keys on the TV remote
 
-The amp sits in a different room from the TV, so the TV's own remote is the one I actually have in hand. Its volume keys only controlled the TV's volume, which goes nowhere in this setup.
+With the amp in another room, the TV's own remote is the one I actually have in hand. Its volume keys only controlled the TV's volume, which goes nowhere in this setup.
 
 I watch most things in [Moonfin](https://github.com/Moonfin-Client/Smart-TV), an open source Jellyfin client that runs on Samsung's Tizen. We built a modified version of it for this TV, installed next to the original. It changes three things:
 
@@ -383,7 +385,7 @@ The return path is the fun part. Jellyfin already lets a server send a message t
 
 It only works while Moonfin is open, since other apps still get the TV's normal volume keys.
 
-Home Assistant also turns the amp on with the TV, selects the right input, and puts it in standby 30 seconds after the TV goes off.
+Home Assistant also turns the amp on with the TV, selects the right input, and puts it in standby 30 seconds after the TV goes off. The Arduino repeater and its wire are gone, and I no longer need the Denon remote at all.
 
 ## The box
 
